@@ -1,7 +1,7 @@
 # ST Pocket
 
 An Android app built around the hatariB core. It emulates the ST, Mega ST, STE, Mega STE, TT and Falcon,
-in portrait and landscape, with a drawn keyboard for each machine, a joystick, a keypad and a mouse.
+in portrait and landscape, with a drawn keyboard for each machine, a joystick or four-direction pad, a keypad and a mouse.
 It needs Android 6.0 or newer.
 
 - **TOS:** EmuTOS is built in. Add your own images with *TOS > Add TOS images* (.img, .rom, .bin, .tos or a ZIP).
@@ -10,7 +10,7 @@ It needs Android 6.0 or newer.
   bundle; add it under *Settings > Picture, sound and touch*.
 - **Settings:** every option of the core is listed under the core's own categories.
 
-**Download:** [ST-Pocket-1.0.apk](release/ST-Pocket-1.0.apk)
+**Download:** [ST-Pocket-1.1.apk](release/ST-Pocket-1.1.apk)
 
 ## Building
 

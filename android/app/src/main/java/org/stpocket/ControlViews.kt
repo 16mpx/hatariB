@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -101,6 +102,10 @@ class JoystickView(ctx: Context) : View(ctx) {
 
     init { contentDescription = "Joystick" }
 
+    /** Which of the two the player chose: the round stick or the pad with four arrows. */
+    private fun arrows() = Store.num("dpad", 0) == 1
+    private var swap = RectF()
+
     private fun pad() = Store.num("touchpad", 0)
     private fun off() = Store.flag("lefty", false)
 
@@ -130,7 +135,7 @@ class JoystickView(ctx: Context) : View(ctx) {
             fire = stick * 0.27f
             fx = w - 20 * d - fire
         } else {
-            stick = min(min(w * 0.56f, h - extraH - 28 * d), 300 * d) * min(size, 1.15f)
+            stick = min(min(w * 0.56f, h - extraH - 88 * d), 300 * d) * min(size, 1.15f)
             cy = extraH + (h - extraH) / 2
             base = RectF(w * 0.31f - stick / 2, cy - stick / 2, w * 0.31f + stick / 2, cy + stick / 2)
             if (base.left < 10 * d) base.offset(10 * d - base.left, 0f)
@@ -157,7 +162,13 @@ class JoystickView(ctx: Context) : View(ctx) {
             base = flip(base)
             btns = out.map { if (it.kind == 3) it else Btn(it.bit, flip(it.r), it.label, it.kind) }
         } else btns = out
-        port = if (overlay) RectF(0f, 0f, 0f, 0f) else RectF(base.left + stick * 0.05f, base.bottom - stick * 0.15f, base.left + stick * 0.42f, base.bottom - stick * 0.04f)
+        port = if (overlay) RectF(0f, 0f, 0f, 0f) else RectF(base.left + stick * 0.05f, base.bottom - stick * 0.15f, base.left + stick * 0.32f, base.bottom - stick * 0.045f)
+        // the stick/arrows switch sits next to the base, so it is not hit while playing
+        val sw = 128 * d; val sh = 30 * d
+        val sl = (if (overlay && off()) base.right - sw else if (overlay) base.left else base.centerX() - sw / 2).coerceIn(4 * d, maxOf(4 * d, w - sw - 4 * d))
+        val st = if (overlay) maxOf(base.top - sh - 10 * d, extraH + 4 * d) else min(base.bottom + 12 * d, h - sh - 4 * d)
+        swap = RectF(sl, st, sl + sw, st + sh)
+        contentDescription = if (arrows()) "Direction pad" else "Joystick"
         sx = 0f; sy = 0f
         invalidate()
     }
@@ -167,6 +178,7 @@ class JoystickView(ctx: Context) : View(ctx) {
         if (!overlay) c.drawColor(m.case)
         alphaLayer(c) {
             drawBase(c)
+            drawSwap(c)
             btns.forEach { drawBtn(c, it, m) }
         }
     }
@@ -191,6 +203,48 @@ class JoystickView(ctx: Context) : View(ctx) {
         c.drawRoundRect(base.left + i, base.top + i, base.right - i, base.bottom - i, r * 0.8f, r * 0.8f, p)
         p.style = Paint.Style.FILL
         val cx = base.centerX(); val cy = base.centerY()
+        if (arrows()) drawArrows(c, cx, cy, s) else drawStick(c, cx, cy, s)
+        if (!port.isEmpty) {
+            p.color = 0xFF111010.toInt(); c.drawRoundRect(port, 4 * d, 4 * d, p)
+            t.color = 0xFFD9D4C8.toInt(); t.textSize = port.height() * 0.62f
+            c.drawText(if (pad() == 0) "PAD 1" else "PAD 2", port.centerX(), port.centerY() - (t.ascent() + t.descent()) / 2, t)
+        }
+    }
+
+    private fun drawSwap(c: Canvas) {
+        val r = 6 * d
+        p.color = 0xFF1B1A19.toInt(); c.drawRoundRect(swap, r, r, p)
+        val mid = swap.centerX(); val g = 3 * d
+        val on = if (arrows()) RectF(mid, swap.top + g, swap.right - g, swap.bottom - g) else RectF(swap.left + g, swap.top + g, mid, swap.bottom - g)
+        p.color = 0xFF5A5751.toInt(); c.drawRoundRect(on, r * 0.7f, r * 0.7f, p)
+        t.textSize = 12.5f * d
+        val y = swap.centerY() - (t.ascent() + t.descent()) / 2
+        t.color = if (arrows()) 0xFFB5B0A5.toInt() else 0xFFF6EFE4.toInt(); c.drawText("STICK", (swap.left + g + mid) / 2, y, t)
+        t.color = if (arrows()) 0xFFF6EFE4.toInt() else 0xFFB5B0A5.toInt(); c.drawText("ARROWS", (swap.right - g + mid) / 2, y, t)
+    }
+
+    /** Four separate keys around the middle; the ones being pressed sink and light up. */
+    private fun drawArrows(c: Canvas, cx: Float, cy: Float, s: Float) {
+        val far = s * 0.285f; val half = s * 0.135f; val rr = s * 0.035f
+        for (k in 0 until 4) {
+            val on = dirs and (1 shl intArrayOf(Pad.UP, Pad.RIGHT, Pad.DOWN, Pad.LEFT)[k]) != 0
+            val x = cx + intArrayOf(0, 1, 0, -1)[k] * far; val y = cy + intArrayOf(-1, 0, 1, 0)[k] * far
+            p.color = 0xFF0C0B0B.toInt()
+            c.drawRoundRect(x - half - s * 0.012f, y - half - s * 0.012f, x + half + s * 0.012f, y + half + s * 0.03f, rr, rr, p)
+            val o = if (on) s * 0.014f else 0f
+            p.color = 0xFFFFFFFF.toInt()
+            p.shader = LinearGradient(0f, y - half, 0f, y + half, if (on) 0xFF45423E.toInt() else 0xFF6B6863.toInt(), if (on) 0xFF34322F.toInt() else 0xFF45423E.toInt(), Shader.TileMode.CLAMP)
+            c.drawRoundRect(x - half, y - half + o, x + half, y + half + o, rr, rr, p)
+            p.shader = null
+            p.color = if (on) 0xFFE8903A.toInt() else 0xFFE9E4D8.toInt()
+            c.save(); c.translate(x, y + o); c.rotate(90f * k)
+            val a = half * 0.5f
+            c.drawPath(Path().apply { moveTo(0f, -a); lineTo(a, a * 0.7f); lineTo(-a, a * 0.7f); close() }, p)
+            c.restore()
+        }
+    }
+
+    private fun drawStick(c: Canvas, cx: Float, cy: Float, s: Float) {
         // direction marks light up with the switch they close
         for (k in 0 until 4) {
             val a = k * PI / 2 - PI / 2
@@ -214,11 +268,6 @@ class JoystickView(ctx: Context) : View(ctx) {
         p.shader = RadialGradient(kx - kr * 0.35f, ky - kr * 0.4f, kr * 1.5f, 0xFF6B6863.toInt(), 0xFF161514.toInt(), Shader.TileMode.CLAMP)
         c.drawCircle(kx, ky, kr, p)
         p.shader = null
-        if (!port.isEmpty) {
-            p.color = 0xFF111010.toInt(); c.drawRoundRect(port, 4 * d, 4 * d, p)
-            t.color = 0xFFD9D4C8.toInt(); t.textSize = port.height() * 0.62f
-            c.drawText(if (pad() == 0) "PAD 1" else "PAD 2", port.centerX(), port.centerY() - (t.ascent() + t.descent()) / 2, t)
-        }
     }
 
     private fun drawBtn(c: Canvas, b: Btn, m: Machine) {
@@ -263,7 +312,8 @@ class JoystickView(ctx: Context) : View(ctx) {
         if (n > 1) { dx /= n; dy /= n }
         var now = 0
         if (n > 0.30f) {
-            val sector = ((atan2(dy, dx) * 8 / (2 * PI)).roundToInt() + 8) % 8
+            val four = arrows() && Store.flag("fourway", false)
+            val sector = if (four) ((atan2(dy, dx) * 4 / (2 * PI)).roundToInt() + 4) % 4 * 2 else ((atan2(dy, dx) * 8 / (2 * PI)).roundToInt() + 8) % 8
             now = when (sector) {
                 0 -> 1 shl Pad.RIGHT; 1 -> (1 shl Pad.RIGHT) or (1 shl Pad.DOWN); 2 -> 1 shl Pad.DOWN; 3 -> (1 shl Pad.DOWN) or (1 shl Pad.LEFT)
                 4 -> 1 shl Pad.LEFT; 5 -> (1 shl Pad.LEFT) or (1 shl Pad.UP); 6 -> 1 shl Pad.UP; else -> (1 shl Pad.UP) or (1 shl Pad.RIGHT)
@@ -298,6 +348,7 @@ class JoystickView(ctx: Context) : View(ctx) {
                 val m = 0.2f * base.width()
                 when {
                     b != null -> { held[id] = b; autoAt = e.eventTime; buzz(); send() }
+                    swap.contains(x, y) -> { release(); Store.put("dpad", if (arrows()) 0 else 1); buzz(); layoutParts() }
                     port.contains(x, y) -> { release(); Store.put("touchpad", 1 - pad()); buzz(); layoutParts() }
                     stickId < 0 && RectF(base.left - m, base.top - m, base.right + m, base.bottom + m).contains(x, y) -> { stickId = id; aim(x, y) }
                     mouse != null -> { mouseId = id; mouse?.begin(id, x, y, e.eventTime) }
