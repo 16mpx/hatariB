@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">ST Pocket</string>
+    <color name="case_plastic">#FFD0CCBF</color>
+    <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#FFD0CCBF</item>
+        <item name="android:colorAccent">#FFA92D1E</item>
+        <item name="android:windowBackground">@color/case_plastic</item>
+        <item name="android:statusBarColor">#FFD0CCBF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Emu" parent="App">
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <style name="Dialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#FFA92D1E</item>
+        <item name="android:colorBackground">#FFEDE9DF</item>
+        <item name="android:textColorPrimary">#FF33291F</item>
+    </style>
+    <style name="Sheet" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>

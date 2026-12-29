@@ -109,7 +109,8 @@ SOURCES = \
 	core/core_disk.c \
 	core/core_config.c \
 	core/core_osk.c \
-	core/core_sdl2.c
+	core/core_sdl2.c \
+	core/core_android.c
 OBJECTS = $(SOURCES:%.c=$(BD)/%.o)
 HATARILIBS = \
 	hatari/$(HBD)/src/libcore.a \

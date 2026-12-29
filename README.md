@@ -27,6 +27,8 @@ Also, check the [Hatari Compatibility List](https://www.hatari-emu.org/doc/compa
 
 **Emulator:** [Hatari 2.6.1](https://framagit.org/hatari/hatari/-/releases/v2.6.1) 2025-08-15
 
+**Android app:** [ST Pocket](android/README.md), a standalone app built around this core.
+
 **Development notes:** [DEVELOP.md](DEVELOP.md)
 
 **Useful files and information:** [extras/](extras/#Extras)

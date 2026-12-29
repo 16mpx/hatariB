@@ -1127,3 +1127,16 @@ void core_statusbar_update(void)
 	}
 }
 #endif
+
+#ifdef __LIBRETRO__
+/* Android frontend: bit 0 = drive A, bit 1 = drive B, bit 2 = hard disk */
+extern int Statusbar_CoreLeds(void);
+int Statusbar_CoreLeds(void)
+{
+	int leds = 0;
+	if (Led[DRIVE_LED_A].state) leds |= 1;
+	if (Led[DRIVE_LED_B].state) leds |= 2;
+	if (Led[DRIVE_LED_HD].state) leds |= 4;
+	return leds;
+}
+#endif

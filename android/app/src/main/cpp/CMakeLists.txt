@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.18)
+project(stfront C)
+add_library(stfront SHARED front.c)
+target_include_directories(stfront PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../libretro)
+target_compile_options(stfront PRIVATE -O2 -Wall)
+target_link_options(stfront PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(stfront GLESv2 log dl)

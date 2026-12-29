@@ -250,6 +250,7 @@ Otherwise there are minor changes to the CMake build files, each marked with a c
   * LED and message timers changed to count frames instead of using `SDL_GetTicks`.
   * Make floppy LED in top right slightly larger.
   * Added `core_statusbar_refresh` for manual refresh after savestate restore when needed.
+  * Added `Statusbar_CoreLeds` to report the drive lights to the Android app.
 * **hatari/src/str.c**
   * Removed `setlocale` to fix interference with numeric parsing in the host process using a shared C runtime. ([83](https://github.com/bbbradsmith/hatariB/issues/83#issuecomment-5574047800))
 * **hatari/src/tos.c**

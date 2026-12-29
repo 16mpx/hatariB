@@ -1363,3 +1363,21 @@ bool core_disk_save_exists(const char* filename)
 	}
 	return core_file_exists_save(filename);
 }
+
+//
+// Android frontend helpers
+//
+
+extern int core_disk_android_drive(int d);
+int core_disk_android_drive(int d)
+{
+	if (d == 0 || d == 1) drive = d;
+	return drive;
+}
+
+extern int core_disk_android_inserted(int d);
+int core_disk_android_inserted(int d)
+{
+	if (d < 0 || d > 1 || !image_insert[d]) return -1;
+	return (int)image_index[d];
+}
