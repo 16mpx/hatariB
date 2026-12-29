@@ -10,6 +10,8 @@ It needs Android 6.0 or newer.
   bundle; add it under *Settings > Picture, sound and touch*.
 - **Settings:** every option of the core is listed under the core's own categories.
 
+**Download:** [ST-Pocket-1.0.apk](release/ST-Pocket-1.0.apk)
+
 ## Building
 
 You need JDK 17 or newer, make, CMake 3.18 or newer, and the Android SDK with platform 35, build-tools 35.0.0
