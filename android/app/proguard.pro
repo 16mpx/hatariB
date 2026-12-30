@@ -1,1 +1,2 @@
 -keep class org.stpocket.Native { *; }
+-keep class org.stpocket.Sd { *; }

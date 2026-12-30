@@ -556,6 +556,16 @@ int core_file_rename_hard(const char* old_path, const char* new_path)
 	else                   return core_file_rename_system(old_path, new_path);
 }
 
+// Optional frontend functions for file dates, which the libretro VFS does not have (see core_android.c)
+int64_t (*core_ext_mtime)(const char* path) = NULL;
+int (*core_ext_set_mtime)(const char* path, int64_t t) = NULL;
+
+int core_file_set_mtime_hard(const char* path, int64_t t)
+{
+	if (!core_ext_set_mtime) return -1;
+	return core_ext_set_mtime(core_hard_content ? temp_fn_sepfix(path) : temp_fn2(system_path,path), t);
+}
+
 int core_file_stat(const char* path, struct stat* fs)
 {
 	CFD(core_debug_printf("core_file_stat('%s',%p)\n",path,fs));
@@ -574,7 +584,7 @@ int core_file_stat(const char* path, struct stat* fs)
 			//   st_atime
 			//   st_mode with: S_IWURS, S_IFDIR, and S_ISDIR
 			//   st_size
-			fs->st_mtime = 0; // don't have this
+			fs->st_mtime = core_ext_mtime ? (time_t)core_ext_mtime(path) : 0; // libretro doesn't have this
 			fs->st_atime = 0; // don't have this
 			fs->st_mode |= S_IWUSR; // don't have this, assume write permissions always
 			if (vst & RETRO_VFS_STAT_IS_DIRECTORY)

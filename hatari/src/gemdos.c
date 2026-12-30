@@ -276,6 +276,10 @@ static bool GemDOS_SetFileInformation(int Handle, DATETIME *DateTime)
 
 	/* set new modification time */
 	timebuf.modtime = mktime(&timespec);
+#ifdef __LIBRETRO__
+	if (core_file_set_mtime_hard(filename, timebuf.modtime) == 0)
+		return true;
+#endif
 
 	/* but keep previous access time */
 #ifndef __LIBRETRO__

@@ -1,10 +1,12 @@
 package org.stpocket
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.zip.ZipInputStream
@@ -14,9 +16,21 @@ class OptCat(val key: String, val title: String, val info: String)
 
 class TosInfo(val value: String, val title: String, val detail: String, val file: File?, val machines: Set<Int>)
 
+/** A hard disk image or folder that is used where it is instead of being copied. */
+class Link(val id: Int, val name: String, val uri: Uri, val tree: Boolean) {
+    /** What the core sees: a path that front.c hands on to Sd. */
+    val value get() = "hatarib/@$id"
+    val place: String get() {
+        if (uri.authority != "com.android.externalstorage.documents") return "internal storage"
+        val d = if (tree) DocumentsContract.getTreeDocumentId(uri) else DocumentsContract.getDocumentId(uri)
+        return if (d.startsWith("primary:") || d.startsWith("home:")) "internal storage" else "SD card"
+    }
+    companion object { fun isValue(v: String) = v.startsWith("hatarib/@") }
+}
+
 /** Files, settings and the core's own option table. */
 object Store {
-    private lateinit var app: Context
+    lateinit var app: Context
     lateinit var prefs: SharedPreferences
         private set
     lateinit var system: File; private set
@@ -73,7 +87,7 @@ object Store {
         val extra = when (key) {
             "hatarib_tos" -> tosList().filter { it.file != null }.map { it.value to it.title }
             "hatarib_cartridge" -> romFiles().filter { !isTos(it) && ext(it.name) in setOf("img", "rom", "bin", "cart") }.map { "hatarib/${it.name}" to it.name }
-            "hatarib_hardimg" -> hardList().map { "hatarib/${it.name}" to it.name + if (it.isDirectory) "/" else "" }
+            "hatarib_hardimg" -> links().map { it.value to "${it.name}, on ${it.place}" } + hardList().map { "hatarib/${it.name}" to "${it.name}, copied" }
             else -> return d
         }
         val base = d.values.filter { it.first != "<tos.img>" }
@@ -122,12 +136,20 @@ object Store {
         Emu.optionsChanged()
     }
 
+    /** Name of the linked hard disk that could not be reached at the last pushOptions. */
+    @Volatile var hardMissing: String? = null; private set
+
     /** Hands every option to the core. Keyboard and mouse blocking happens in the app, so on-screen keys always work. */
     fun pushOptions() {
+        hardMissing = null
         for (d in defs) {
             var v = get(d.key)
             if (d.key == "hatarib_host_keyboard" || d.key == "hatarib_host_mouse") v = "1"
-            if ((d.key == "hatarib_cartridge" || d.key == "hatarib_hardimg") && v.startsWith("hatarib/") && !File(system, v).exists()) v = "<none>"
+            if ((d.key == "hatarib_cartridge" || d.key == "hatarib_hardimg") && v.startsWith("hatarib/") && !Link.isValue(v) && !File(system, v).exists()) v = "<none>"
+            if (d.key == "hatarib_hardimg" && Link.isValue(v)) {
+                val l = links().firstOrNull { it.value == v }
+                if (l == null || !Sd.use(l)) { hardMissing = l?.name ?: "The hard disk"; v = "<none>" }
+            }
             if (d.key == "hatarib_tos" && v.startsWith("hatarib/") && !File(system, v).exists()) v = Machine.ALL[machine].tos
             Native.setOption(d.key, v)
         }
@@ -238,14 +260,48 @@ object Store {
     /** Hard disks: image files and GEMDOS folders in the core's system folder. */
     fun hardList(): List<File> = roms.listFiles()?.filter { (it.isDirectory || hardType(it.name) != null) && !it.name.startsWith(".") }?.sortedBy { it.name.lowercase() } ?: emptyList()
 
-    fun selectHard(f: File?) {
-        val e = prefs.edit()
-        if (f == null) e.putString("o.hatarib_hardimg", "<none>")
-        else {
-            e.putString("o.hatarib_hardimg", "hatarib/${f.name}")
+    /** Hard disks that are used where they are, on the SD card or in internal storage. */
+    fun links(): List<Link> = JSONArray(str("links") ?: "[]").run { (0 until length()).map { getJSONObject(it) } }
+        .map { Link(it.getInt("id"), it.getString("name"), Uri.parse(it.getString("uri")), it.getBoolean("tree")) }
+
+    private fun saveLinks(l: List<Link>) = put("links", JSONArray(l.map { JSONObject().put("id", it.id).put("name", it.name).put("uri", it.uri.toString()).put("tree", it.tree) }).toString())
+
+    fun treeName(u: Uri) = DocumentsContract.getTreeDocumentId(u).substringAfterLast('/').substringAfterLast(':').ifEmpty { "DRIVE" }
+
+    /** Keeps access to a picked file or folder. Returns null when it can only be copied, as with most cloud storage. */
+    fun link(u: Uri, tree: Boolean, flags: Int): Link? {
+        links().firstOrNull { it.uri == u }?.let { return it }
+        val l = Link(num("nextLink", 1), if (tree) treeName(u) else nameOf(u), u, tree)
+        val f = flags and RW
+        if (runCatching { app.contentResolver.takePersistableUriPermission(u, if (f == 0) RW else f) }.isFailure) return null
+        if (!Sd.usable(l)) { release(l); return null }
+        put("nextLink", l.id + 1)
+        saveLinks(links() + l)
+        return l
+    }
+
+    private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    private fun release(l: Link) = app.contentResolver.persistedUriPermissions.filter { it.uri == l.uri }.forEach {
+        runCatching { app.contentResolver.releasePersistableUriPermission(l.uri, (if (it.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or (if (it.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)) }
+    }
+
+    fun unlink(l: Link) {
+        if (get("hatarib_hardimg") == l.value) selectHard(null)
+        saveLinks(links().filter { it.id != l.id })
+        release(l)
+    }
+
+    /** The selected hard disk, when it is one that is used where it is. */
+    fun selectedLink() = get("hatarib_hardimg").let { v -> links().firstOrNull { it.value == v } }
+
+    fun selectHard(f: File) = selectHard("hatarib/${f.name}", f.name, f.isDirectory)
+    fun selectHard(l: Link) = selectHard(l.value, l.name, l.tree)
+    fun selectHard(value: String?, name: String = "", folder: Boolean = false) {
+        val e = prefs.edit().putString("o.hatarib_hardimg", value ?: "<none>")
+        if (value != null) {
             val now = get("hatarib_hardtype")
-            val want = if (f.isDirectory) "0" else hardType(f.name)!!
-            val same = if (f.isDirectory) now == "0" || now == "1" else if (want == "4") now in setOf("4", "5", "6") else now == want
+            val want = if (folder) "0" else hardType(name)!!
+            val same = if (folder) now == "0" || now == "1" else if (want == "4") now in setOf("4", "5", "6") else now == want
             if (!same) e.putString("o.hatarib_hardtype", want)
         }
         e.apply()
@@ -255,17 +311,17 @@ object Store {
     /** Copies a whole folder picked with the system file picker into a GEMDOS drive. Returns the number of files. */
     fun importFolder(tree: Uri): Pair<File, Int> {
         val rootId = DocumentsContract.getTreeDocumentId(tree)
-        val top = File(roms, clean(rootId.substringAfterLast('/').substringAfterLast(':').ifEmpty { "DRIVE" })).apply { mkdirs() }
+        val top = File(roms, clean(treeName(tree))).apply { mkdirs() }
         var n = 0
         fun walk(id: String, to: File, depth: Int) {
             if (depth > 16) return
             val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
             app.contentResolver.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { c ->
+                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val name = clean(c.getString(1) ?: continue)
                     if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) walk(c.getString(0), File(to, name).apply { mkdirs() }, depth + 1)
-                    else { copyIn(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), to, name); n++ }
+                    else { copyIn(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), to, name).setLastModified(c.getLong(3)); n++ }
                 }
             }
         }

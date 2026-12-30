@@ -90,6 +90,9 @@ extern int core_file_rename_hard(const char* old_path, const char* new_path);
 extern int core_file_stat(const char* path, struct stat* fs); // note st_size result is valid only for files <2GB
 extern int core_file_stat_system(const char* path, struct stat* fs);
 extern int core_file_stat_hard(const char* path, struct stat* fs);
+extern int64_t (*core_ext_mtime)(const char* path); // file dates from the frontend, NULL if it has none
+extern int (*core_ext_set_mtime)(const char* path, int64_t t);
+extern int core_file_set_mtime_hard(const char* path, int64_t t); // -1 if not possible
 extern int64_t core_file_size(const char* path); // slower than core_file_stat (temporarily opens file) but supports >2GB
 extern int64_t core_file_size_system(const char* path);
 extern int64_t core_file_size_hard(const char* path);

@@ -12,9 +12,10 @@ android {
         applicationId = "org.stpocket"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
+        versionCode = 3
+        versionName = "1.2"
+        // 64-bit ARM phones only; other processors with -Pabis=armeabi-v7a,x86_64,x86 after building their core
+        ndk { abiFilters += ((findProperty("abis") as String?) ?: "arm64-v8a").split(",") }
         externalNativeBuild { cmake { arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON" } }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }

@@ -37,5 +37,5 @@ build() {
   ls -l "$OUT/libhatarib.so"
 }
 
-[ $# -gt 0 ] || set -- arm64-v8a armeabi-v7a x86_64 x86
+[ $# -gt 0 ] || set -- arm64-v8a # also: armeabi-v7a x86_64 x86
 for a in "$@"; do build "$a"; done

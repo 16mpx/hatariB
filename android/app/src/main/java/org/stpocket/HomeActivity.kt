@@ -22,7 +22,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import org.stpocket.Ui.add
 import org.stpocket.Ui.dp
-import org.stpocket.Ui.toast
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.min
@@ -75,7 +74,7 @@ class HomeActivity : BaseActivity() {
             if (f != null) row.addView(Ui.icon(this, R.drawable.ic_eject, "Eject $n", Ui.SOFT) { Store.put(k, null); build() }, LinearLayout.LayoutParams(dp(48), dp(48)))
             col.add(row, 8)
         }
-        col.add(Ui.row(this, "Hard disk", if (Store.get("hatarib_hardimg") == "<none>") "None" else Store.label("hatarib_hardimg") + ", " + Store.label("hatarib_hardtype"), R.drawable.ic_hard) { hard() }, 8)
+        col.add(Ui.row(this, "Hard disk", if (Store.get("hatarib_hardimg") == "<none>") "None" else Store.label("hatarib_hardimg") + ", " + Store.label("hatarib_hardtype"), R.drawable.ic_hard) { startActivity(Intent(this, HardActivity::class.java)) }, 8)
         val two = LinearLayout(this)
         two.addView(Ui.row(this, "Memory", Store.label("hatarib_memory")) { choose("hatarib_memory") }, LinearLayout.LayoutParams(0, -1, 0.8f).apply { marginEnd = dp(8) })
         two.addView(Ui.row(this, "Monitor", Store.label("hatarib_monitor").substringBefore(" High").substringBefore(" Low")) { choose("hatarib_monitor") }, LinearLayout.LayoutParams(0, -1, 1f))
@@ -102,35 +101,20 @@ class HomeActivity : BaseActivity() {
 
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); build() }
 
-    private fun start(resume: Boolean) = startActivity(Intent(this, EmuActivity::class.java).putExtra("resume", resume))
+    private fun start(resume: Boolean) {
+        fun go() = startActivity(Intent(this, EmuActivity::class.java).putExtra("resume", resume))
+        val l = Store.selectedLink() ?: return go()
+        Ui.busy(this, "Opening ${l.name}\u2026", { Sd.usable(l) }) { r ->
+            if (r.getOrDefault(false)) return@busy go()
+            val why = "It is no longer on the ${l.place}, or the card is out. Put it back and try again."
+            if (resume) Ui.tell(this, "${l.name} can't be reached", why)
+            else Ui.confirm(this, "${l.name} can't be reached", why, "Start without it") { go() }
+        }
+    }
 
     private fun choose(key: String) {
         val o = Store.opt(key)
         Ui.pick(this, o.title, o.values.map { it.second }, o.values.indexOfFirst { it.first == Store.get(key) }) { Store.set(key, o.values[it].first); build() }
-    }
-
-    private fun hard() {
-        val l = Store.hardList()
-        val now = Store.get("hatarib_hardimg").removePrefix("hatarib/")
-        val items = listOf("None") + l.map { it.name + if (it.isDirectory) "  (folder drive)" else "" } + listOf("Add a disk image file\u2026", "Add a folder as drive C\u2026")
-        Ui.pick(this, "Hard disk", items, l.indexOfFirst { it.name == now } + 1) { i ->
-            when {
-                i == 0 -> { Store.selectHard(null); build() }
-                i <= l.size -> { Store.selectHard(l[i - 1]); build() }
-                i == l.size + 1 -> pickFiles { u ->
-                    val uri = u.firstOrNull() ?: return@pickFiles
-                    val n = Store.nameOf(uri)
-                    if (Store.hardType(n) == null) toast("$n is not a hard disk image. Use ACSI, AHD, VHD, HD, SCSI, SHD or IDE.")
-                    else Ui.busy(this, "Copying $n\u2026", { Store.copyIn(uri, Store.roms) }) { r -> r.onSuccess { Store.selectHard(it) }.onFailure { toast("The image could not be copied") }; build() }
-                }
-                else -> launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) { d ->
-                    Ui.busy(this, "Copying the folder\u2026", { Store.importFolder(d.data!!) }) { r ->
-                        r.onSuccess { (f, n) -> Store.selectHard(f); toast("$n files copied. Writes are blocked until you turn off Hard Disk Write Protect in Settings, System.") }.onFailure { toast("The folder could not be copied") }
-                        build()
-                    }
-                }
-            }
-        }
     }
 }
 

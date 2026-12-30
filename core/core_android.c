@@ -17,3 +17,10 @@ RETRO_API int hatarib_ext_inserted(int d) { return core_disk_android_inserted(d)
 RETRO_API void hatarib_ext_reset(int cold) { if (cold) core_reset_colder(); else Reset_Warm(); }
 RETRO_API int hatarib_ext_cpu_mhz(void) { return ConfigureParams.System.nCpuFreq; }
 RETRO_API void hatarib_ext_cycle_cpu(void) { config_cycle_cpu_speed(); }
+
+// File dates for hard disk folders, which the libretro file interface does not carry.
+RETRO_API void hatarib_ext_file_dates(int64_t (*get)(const char*), int (*set)(const char*, int64_t))
+{
+	core_ext_mtime = get;
+	core_ext_set_mtime = set;
+}

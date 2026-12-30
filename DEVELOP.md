@@ -151,6 +151,7 @@ Otherwise there are minor changes to the CMake build files, each marked with a c
   * Disable use of stdout/stderr as internal file handles (only needed for a TOS-less test mode).
   * Disable use of chmod (not available through virtual file system). The emulated TOS will not be able to modify file permissions directly.
   * Disable use of `utime` to set file modification times if unavailable.
+  * File dates can be set through an optional function from the Android app, because the libretro file interface has none.
 * **hatari/src/hdc.c**
 * **hatari/src/includes/hdc.h**
   * Use core's file system to provide ACSI/SCSI image hard disk support.

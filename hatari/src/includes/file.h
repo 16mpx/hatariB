@@ -86,6 +86,7 @@ extern int core_file_rename_hard(const char* old_path, const char* new_path);
 extern int core_file_stat(const char* path, struct stat* fs);
 extern int core_file_stat_system(const char* path, struct stat* fs);
 extern int core_file_stat_hard(const char* path, struct stat* fs);
+extern int core_file_set_mtime_hard(const char* path, int64_t t);
 extern int64_t core_file_size(const char* path);
 extern int64_t core_file_size_system(const char* path);
 extern int64_t core_file_size_hard(const char* path);

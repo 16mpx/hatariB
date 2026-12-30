@@ -66,6 +66,11 @@ object Emu {
     fun <T> post(job: () -> T, done: (T) -> Unit) { jobs.add { val r = job(); main.post { done(r) } }; wake() }
     fun post(job: () -> Unit) { jobs.add(job); wake() }
 
+    private fun push() {
+        Store.pushOptions()
+        Store.hardMissing?.let { say("$it can't be reached, so there is no hard disk", true) }
+    }
+
     private fun say(s: String, error: Boolean = false) = main.post { listener?.onMessage(s, error) }
 
     // ---- input ----
@@ -82,7 +87,7 @@ object Emu {
         var audio: Audio? = null
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
         try {
-            Store.pushOptions()
+            push()
             optionsDirty = false
             loaded.clear()
             MidiLink.open()
@@ -100,7 +105,7 @@ object Emu {
             var skip = 0
             while (!quit) {
                 while (true) (jobs.poll() ?: break).invoke()
-                if (optionsDirty) { optionsDirty = false; Store.pushOptions() }
+                if (optionsDirty) { optionsDirty = false; push() }
                 if (paused) {
                     audio.idle()
                     synchronized(lock) { if (paused && !quit && jobs.isEmpty() && !optionsDirty) lock.wait(500) }

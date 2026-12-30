@@ -334,7 +334,7 @@ class EmuActivity : BaseActivity(), Emu.Listener {
             note.text = s
             note.background = Ui.plate(context, if (error) 0xF0822317.toInt() else 0xE6211E1B.toInt(), 8, 0)
             note.visibility = VISIBLE
-            removeCallbacks(hide); postDelayed(hide, if (error) 6000 else 2600)
+            removeCallbacks(hide); postDelayed(hide, if (error) 10000 else 2600)
         }
 
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")

@@ -117,6 +117,18 @@ object Ui {
     fun confirm(c: Context, title: String, msg: String, yes: String, done: () -> Unit) {
         AlertDialog.Builder(c, R.style.Dialog).setTitle(title).setMessage(msg).setPositiveButton(yes) { _, _ -> done() }.setNegativeButton("Cancel", null).show()
     }
+    fun tell(c: Context, title: String, msg: String) {
+        AlertDialog.Builder(c, R.style.Dialog).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show()
+    }
+    /** A choice whose options need a line of explanation each. */
+    fun choose(c: Context, title: String, options: List<Triple<String, String, () -> Unit>>) {
+        lateinit var d: AlertDialog
+        val l = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(c.dp(16), c.dp(10), c.dp(16), 0)
+            options.forEach { (t, s, go) -> add(row(c, t, s) { d.dismiss(); go() }, 8) }
+        }
+        d = AlertDialog.Builder(c, R.style.Dialog).setTitle(title).setView(ScrollView(c).apply { addView(l) }).setNegativeButton("Cancel", null).show()
+    }
     fun ask(c: Context, title: String, start: String, yes: String, done: (String) -> Unit) {
         val e = EditText(c).apply { setText(start); selectAll(); setSingleLine() }
         val f = FrameLayout(c).apply { setPadding(c.dp(20), c.dp(8), c.dp(20), 0); addView(e) }

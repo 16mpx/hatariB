@@ -46,7 +46,8 @@ static void* lib;
 	X(int, hatarib_ext_inserted, (int)) \
 	X(void, hatarib_ext_reset, (int)) \
 	X(int, hatarib_ext_cpu_mhz, (void)) \
-	X(void, hatarib_ext_cycle_cpu, (void))
+	X(void, hatarib_ext_cycle_cpu, (void)) \
+	X(void, hatarib_ext_file_dates, (int64_t (*)(const char*), int (*)(const char*, int64_t)))
 #define X(r, n, a) static r (*p_##n) a;
 CORE_FUNCS(X)
 #undef X
@@ -218,6 +219,198 @@ static void set_av(const struct retro_system_av_info* i)
 	pthread_mutex_unlock(&frame_mx);
 }
 
+static void copy_str(JNIEnv* e, jstring s, char* out, size_t n)
+{
+	const char* c = s ? (*e)->GetStringUTFChars(e, s, NULL) : NULL;
+	snprintf(out, n, "%s", c ? c : "");
+	if (c) (*e)->ReleaseStringUTFChars(e, s, c);
+}
+
+
+// ---- files: paths below system/hatarib/@ go to Android's document provider (Sd.kt), the rest to POSIX ----
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static JavaVM* jvm;
+static jclass sd_cls;
+static jmethodID sd_open, sd_stat, sd_time, sd_list, sd_op;
+struct retro_vfs_file_handle { FILE* f; char* path; };
+struct retro_vfs_dir_handle { DIR* d; struct dirent* e; jobjectArray list; int n, i; char name[768]; bool isdir; char* path; };
+
+JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* r)
+{
+	jvm = vm;
+	JNIEnv* e;
+	if ((*vm)->GetEnv(vm, (void**)&e, JNI_VERSION_1_6)) return -1;
+	sd_cls = (*e)->NewGlobalRef(e, (*e)->FindClass(e, "org/stpocket/Sd"));
+	sd_open = (*e)->GetStaticMethodID(e, sd_cls, "open", "(Ljava/lang/String;I)I");
+	sd_stat = (*e)->GetStaticMethodID(e, sd_cls, "stat", "(Ljava/lang/String;)J");
+	sd_time = (*e)->GetStaticMethodID(e, sd_cls, "time", "(Ljava/lang/String;)J");
+	sd_list = (*e)->GetStaticMethodID(e, sd_cls, "list", "(Ljava/lang/String;)[Ljava/lang/String;");
+	sd_op = (*e)->GetStaticMethodID(e, sd_cls, "op", "(ILjava/lang/String;Ljava/lang/String;)I");
+	return JNI_VERSION_1_6;
+}
+static JNIEnv* env(void) { JNIEnv* e = NULL; (*jvm)->GetEnv(jvm, (void**)&e, JNI_VERSION_1_6); return e; }
+static bool oops(JNIEnv* e) { if (!(*e)->ExceptionCheck(e)) return false; (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); return true; }
+
+// Returns the part after @, which starts with the number of the linked disk, or NULL for an ordinary path.
+static const char* sd_rel(const char* p)
+{
+	size_t n = strlen(system_dir);
+	if (!n || strncmp(p, system_dir, n)) return NULL;
+	p += n;
+	while (*p == '/') ++p;
+	return strncmp(p, "hatarib/@", 9) ? NULL : p + 9;
+}
+
+static const char* RETRO_CALLCONV v_path(struct retro_vfs_file_handle* h) { return h->path; }
+static struct retro_vfs_file_handle* RETRO_CALLCONV v_open(const char* path, unsigned mode, unsigned hints)
+{
+	bool upd = mode & RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING;
+	unsigned rw = mode & RETRO_VFS_FILE_ACCESS_READ_WRITE;
+	const char* m = rw == RETRO_VFS_FILE_ACCESS_READ ? "rb" : upd ? "rb+" : rw == RETRO_VFS_FILE_ACCESS_WRITE ? "wb" : "wb+";
+	const char* rel = sd_rel(path);
+	FILE* f = NULL;
+	if (rel)
+	{
+		JNIEnv* e = env();
+		jstring s = (*e)->NewStringUTF(e, rel);
+		int fd = (*e)->CallStaticIntMethod(e, sd_cls, sd_open, s, rw == RETRO_VFS_FILE_ACCESS_READ ? 0 : upd ? 1 : 2);
+		if (oops(e)) fd = -1;
+		(*e)->DeleteLocalRef(e, s);
+		if (fd >= 0 && !(f = fdopen(fd, m))) close(fd);
+	}
+	else f = fopen(path, m);
+	if (!f) return NULL;
+	struct retro_vfs_file_handle* h = calloc(1, sizeof(*h));
+	h->f = f; h->path = strdup(path);
+	return h;
+}
+static int RETRO_CALLCONV v_close(struct retro_vfs_file_handle* h) { int r = fclose(h->f); free(h->path); free(h); return r; }
+static int64_t RETRO_CALLCONV v_size(struct retro_vfs_file_handle* h) { struct stat s; fflush(h->f); return fstat(fileno(h->f), &s) ? -1 : (int64_t)s.st_size; }
+static int64_t RETRO_CALLCONV v_tell(struct retro_vfs_file_handle* h) { return ftello(h->f); }
+static int64_t RETRO_CALLCONV v_seek(struct retro_vfs_file_handle* h, int64_t o, int w) { return fseeko(h->f, (off_t)o, w == RETRO_VFS_SEEK_POSITION_START ? SEEK_SET : w == RETRO_VFS_SEEK_POSITION_CURRENT ? SEEK_CUR : SEEK_END) ? -1 : ftello(h->f); }
+static int64_t RETRO_CALLCONV v_read(struct retro_vfs_file_handle* h, void* b, uint64_t n) { size_t r = fread(b, 1, n, h->f); return !r && ferror(h->f) ? -1 : (int64_t)r; }
+// Written through at once, so nothing is lost when Android ends the app.
+static int64_t RETRO_CALLCONV v_write(struct retro_vfs_file_handle* h, const void* b, uint64_t n) { size_t r = fwrite(b, 1, n, h->f); return r < n || fflush(h->f) ? -1 : (int64_t)r; }
+static int RETRO_CALLCONV v_flush(struct retro_vfs_file_handle* h) { return fflush(h->f); }
+static int64_t RETRO_CALLCONV v_truncate(struct retro_vfs_file_handle* h, int64_t n) { fflush(h->f); return ftruncate(fileno(h->f), n); }
+static int sd_do(int what, const char* a, const char* b)
+{
+	JNIEnv* e = env();
+	jstring x = (*e)->NewStringUTF(e, a), y = b ? (*e)->NewStringUTF(e, b) : NULL;
+	int r = (*e)->CallStaticIntMethod(e, sd_cls, sd_op, what, x, y);
+	if (oops(e)) r = -1;
+	(*e)->DeleteLocalRef(e, x);
+	if (y) (*e)->DeleteLocalRef(e, y);
+	return r;
+}
+static int RETRO_CALLCONV v_remove(const char* p) { const char* r = sd_rel(p); return r ? sd_do(0, r, NULL) : remove(p); }
+static int RETRO_CALLCONV v_rename(const char* a, const char* b) { const char* x = sd_rel(a), *y = sd_rel(b); return x && y ? sd_do(1, x, y) : x || y ? -1 : rename(a, b); }
+static int RETRO_CALLCONV v_mkdir(const char* p)
+{
+	const char* r = sd_rel(p);
+	if (r) return sd_do(2, r, NULL);
+	return !mkdir(p, 0700) ? 0 : errno == EEXIST ? -2 : -1;
+}
+static int RETRO_CALLCONV v_stat(const char* p, int32_t* size)
+{
+	const char* r = sd_rel(p);
+	int64_t n; bool dir;
+	if (r)
+	{
+		JNIEnv* e = env();
+		jstring s = (*e)->NewStringUTF(e, r);
+		n = (*e)->CallStaticLongMethod(e, sd_cls, sd_stat, s);
+		if (oops(e)) n = -1;
+		(*e)->DeleteLocalRef(e, s);
+		if (n == -1) return 0;
+		dir = n == -2;
+		if (dir) n = 0;
+	}
+	else
+	{
+		struct stat s;
+		if (stat(p, &s)) return 0;
+		n = s.st_size; dir = S_ISDIR(s.st_mode);
+	}
+	if (size) *size = n > INT32_MAX ? INT32_MAX : (int32_t)n;
+	return RETRO_VFS_STAT_IS_VALID | (dir ? RETRO_VFS_STAT_IS_DIRECTORY : 0);
+}
+// File dates go beside the libretro interface, which has none.
+static int64_t get_mtime(const char* p)
+{
+	const char* r = sd_rel(p);
+	struct stat s;
+	if (!r) return stat(p, &s) ? 0 : s.st_mtime;
+	JNIEnv* e = env();
+	jstring j = (*e)->NewStringUTF(e, r);
+	int64_t t = (*e)->CallStaticLongMethod(e, sd_cls, sd_time, j);
+	if (oops(e)) t = 0;
+	(*e)->DeleteLocalRef(e, j);
+	return t;
+}
+static int set_mtime(const char* p, int64_t t)
+{
+	if (sd_rel(p)) return 0; // Android offers no way to set a date there, the file keeps the time it was written
+	struct timespec v[2] = { { .tv_nsec = UTIME_OMIT }, { .tv_sec = (time_t)t } };
+	return utimensat(AT_FDCWD, p, v, 0);
+}
+static struct retro_vfs_dir_handle* RETRO_CALLCONV v_opendir(const char* p, bool hidden)
+{
+	struct retro_vfs_dir_handle* h = calloc(1, sizeof(*h));
+	const char* r = sd_rel(p);
+	if (r)
+	{
+		JNIEnv* e = env();
+		jstring s = (*e)->NewStringUTF(e, r);
+		jobject l = (*e)->CallStaticObjectMethod(e, sd_cls, sd_list, s);
+		if (oops(e)) l = NULL;
+		(*e)->DeleteLocalRef(e, s);
+		if (!l) { free(h); return NULL; }
+		h->list = (*e)->NewGlobalRef(e, l);
+		h->n = (*e)->GetArrayLength(e, l);
+		(*e)->DeleteLocalRef(e, l);
+	}
+	else if (!(h->d = opendir(p))) { free(h); return NULL; }
+	h->path = strdup(p);
+	return h;
+}
+static bool RETRO_CALLCONV v_readdir(struct retro_vfs_dir_handle* h)
+{
+	if (h->d)
+	{
+		if (!(h->e = readdir(h->d))) return false;
+		snprintf(h->name, sizeof(h->name), "%s", h->e->d_name);
+		char full[2048]; struct stat s;
+		snprintf(full, sizeof(full), "%s/%s", h->path, h->name);
+		h->isdir = !stat(full, &s) && S_ISDIR(s.st_mode);
+		return true;
+	}
+	if (h->i >= h->n) return false;
+	JNIEnv* e = env();
+	jstring s = (*e)->GetObjectArrayElement(e, h->list, h->i++);
+	copy_str(e, s, h->name, sizeof(h->name));
+	(*e)->DeleteLocalRef(e, s);
+	size_t n = strlen(h->name);
+	h->isdir = n && h->name[n - 1] == '/';
+	if (h->isdir) h->name[n - 1] = 0;
+	return true;
+}
+static const char* RETRO_CALLCONV v_name(struct retro_vfs_dir_handle* h) { return h->name; }
+static bool RETRO_CALLCONV v_isdir(struct retro_vfs_dir_handle* h) { return h->isdir; }
+static int RETRO_CALLCONV v_closedir(struct retro_vfs_dir_handle* h)
+{
+	if (h->d) closedir(h->d);
+	if (h->list) (*env())->DeleteGlobalRef(env(), h->list);
+	free(h->path); free(h);
+	return 0;
+}
+static struct retro_vfs_interface vfs = { v_path, v_open, v_close, v_size, v_tell, v_seek, v_read, v_write, v_flush, v_remove, v_rename,
+	v_truncate, v_stat, v_mkdir, v_opendir, v_readdir, v_name, v_isdir, v_closedir };
+
 static bool env_cb(unsigned cmd, void* data)
 {
 	switch (cmd)
@@ -232,6 +425,11 @@ static bool env_cb(unsigned cmd, void* data)
 	case RETRO_ENVIRONMENT_GET_MIDI_INTERFACE:
 		*(struct retro_midi_interface*)data = (struct retro_midi_interface){
 			midi_input_enabled, midi_output_enabled, midi_read, midi_write, midi_flush };
+		return true;
+	case RETRO_ENVIRONMENT_GET_VFS_INTERFACE:
+		if (((struct retro_vfs_interface_info*)data)->required_interface_version > 3) return false;
+		((struct retro_vfs_interface_info*)data)->required_interface_version = 3;
+		((struct retro_vfs_interface_info*)data)->iface = &vfs;
 		return true;
 	case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *(const char**)data = system_dir; return true;
 	case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:   *(const char**)data = save_dir; return true;
@@ -372,14 +570,8 @@ static bool open_core(void)
 #define X(r, n, a) if (!(p_##n = (r (*) a)dlsym(lib, #n))) { LOGE("missing %s", #n); dlclose(lib); lib = NULL; return false; }
 	CORE_FUNCS(X)
 #undef X
+	p_hatarib_ext_file_dates(get_mtime, set_mtime);
 	return true;
-}
-
-static void copy_str(JNIEnv* e, jstring s, char* out, size_t n)
-{
-	const char* c = s ? (*e)->GetStringUTFChars(e, s, NULL) : NULL;
-	snprintf(out, n, "%s", c ? c : "");
-	if (c) (*e)->ReleaseStringUTFChars(e, s, c);
 }
 
 // ---- JNI: lifecycle (emulation thread) ----

@@ -16,5 +16,6 @@
         <activity android:name=".OptionsActivity" android:exported="false"/>
         <activity android:name=".LibraryActivity" android:exported="false"/>
         <activity android:name=".TosActivity" android:exported="false"/>
+        <activity android:name=".HardActivity" android:exported="false"/>
     </application>
 </manifest>
