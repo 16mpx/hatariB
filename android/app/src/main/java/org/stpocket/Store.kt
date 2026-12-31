@@ -48,7 +48,11 @@ object Store {
     /** Options that decide what machine a save state belongs to. */
     val SESSION_KEYS = listOf("machine", "tos", "monitor", "memory", "cartridge", "hardimg", "hardtype", "hardboot", "cpu",
         "cpu_clock", "fpu", "blitter_st", "mmu", "prefetch", "cycle_exact", "emutos_region", "emutos_framerate").map { "hatarib_$it" }
-    private val PROFILE_KEYS = listOf("tos", "monitor", "memory").map { "hatarib_$it" }
+    /** Option pages where every machine keeps its own values, under "m.<machine>.<key>". The rest is shared, under "o.<key>". */
+    private val OWN_CATS = setOf("system", "video", "audio", "advanced")
+    private const val MACHINE = "hatarib_machine"
+    const val FALCON8 = "hatarib_falcon_8mhz"
+    val DRIVES = listOf("driveA", "driveB")
 
     fun init(ctx: Context) {
         if (::prefs.isInitialized) return
@@ -62,6 +66,24 @@ object Store {
         }
         Native.setDirs(system.path, saves.path)
         parse(Native.queryOptions() ?: throw IllegalStateException("The emulator core did not load"))
+        if (!prefs.getBoolean("ownSettings", false)) splitSettings()
+    }
+
+    /** Up to version 1.2 most settings were shared. Every machine starts with a copy, so nothing is lost. */
+    private fun splitSettings() {
+        val e = prefs.edit()
+        for (m in Machine.ALL.indices) {
+            for (d in defs) if (isOwn(d.key)) {
+                val profile = d.key in setOf("hatarib_tos", "hatarib_monitor", "hatarib_memory")
+                // these three were already separate; the current machine's were in the shared place
+                val v = if (profile && m != machine) null else prefs.getString("o.${d.key}", null)
+                if (v != null) e.putString("m.$m.${d.key}", v) else if (m == machine) e.remove("m.$m.${d.key}")
+            }
+            for (k in DRIVES) str(k)?.let { e.putString("m.$m.$k", it) }
+        }
+        for (d in defs) if (isOwn(d.key)) e.remove("o.${d.key}")
+        for (k in DRIVES) e.remove("a.$k")
+        e.putBoolean("ownSettings", true).commit()
     }
 
     private fun dir(n: String) = File(app.filesDir, n).apply { mkdirs() }
@@ -94,45 +116,60 @@ object Store {
         return Opt(d.key, d.title, d.info.substringBefore("BIOS ROM can use") .trim().ifEmpty { d.info }, d.cat, d.def, base + extra)
     }
 
-    fun options(cat: String) = defs.filter { it.cat == cat }.map { opt(it.key) }
+    fun hasFalcon8() = Machine.current.name == "Falcon"
+    fun options(cat: String) = defs.filter { it.cat == cat && (it.key != FALCON8 || hasFalcon8()) }.map { opt(it.key) }
     fun allOptions() = defs
 
-    private val myDefaults = mapOf("hatarib_statusbar" to "0", "hatarib_aspect" to "1", "hatarib_tos" to "<etos192uk>")
+    private val myDefaults = mapOf("hatarib_statusbar" to "0", "hatarib_aspect" to "1")
 
-    fun get(key: String): String = prefs.getString("o.$key", null) ?: default(key)
-    fun default(key: String): String = myDefaults[key] ?: defs.firstOrNull { it.key == key }?.def ?: ""
+    /** True for settings that belong to the selected machine. */
+    fun isOwn(key: String) = key != MACHINE && defs.any { it.key == key && it.cat in OWN_CATS }
+    fun isOwnPage(cat: String) = cat in OWN_CATS
+    private fun at(key: String, m: Int = machine) = if (isOwn(key)) "m.$m.$key" else "o.$key"
+
+    fun get(key: String): String = prefs.getString(at(key), null) ?: default(key)
+    fun default(key: String): String = when (key) {
+        "hatarib_tos" -> Machine.current.tos
+        "hatarib_monitor" -> Machine.current.monitor
+        "hatarib_memory" -> Machine.current.memory
+        else -> myDefaults[key] ?: defs.firstOrNull { it.key == key }?.def ?: ""
+    }
     fun int(key: String) = get(key).toIntOrNull() ?: 0
     fun label(key: String): String { val v = get(key); return opt(key).values.firstOrNull { it.first == v }?.second ?: v }
 
     fun set(key: String, value: String) {
-        if (key == "hatarib_machine") return setMachine(value.toInt())
-        prefs.edit().putString("o.$key", value).apply()
+        if (key == MACHINE) return setMachine(value.toInt())
+        prefs.edit().putString(at(key), value).apply()
         Emu.optionsChanged()
     }
 
     fun resetOptions(cat: String) {
         val e = prefs.edit()
-        defs.filter { it.cat == cat }.forEach { e.remove("o.${it.key}") }
+        defs.filter { it.cat == cat }.forEach { if (it.key != MACHINE) e.remove(at(it.key)) }
         e.apply()
         Emu.optionsChanged()
     }
 
-    val machine get() = int("hatarib_machine")
+    val machine get() = (prefs.getString("o.$MACHINE", null)?.toIntOrNull() ?: 0).coerceIn(Machine.ALL.indices)
 
-    /** Each machine keeps its own TOS, memory and monitor, so switching never leaves an unbootable mix. */
     fun setMachine(m: Int) {
-        val old = machine
-        if (m == old) return
-        val e = prefs.edit()
-        PROFILE_KEYS.forEach { e.putString("m.$old.$it", get(it)) }
-        val d = Machine.ALL[m]
-        val start = mapOf("hatarib_tos" to d.tos, "hatarib_monitor" to d.monitor, "hatarib_memory" to d.memory)
-        PROFILE_KEYS.forEach { k ->
-            var v = prefs.getString("m.$m.$k", null) ?: start.getValue(k)
-            if (k == "hatarib_tos" && v.startsWith("hatarib/") && !File(system, v).exists()) v = d.tos
-            e.putString("o.$k", v)
-        }
-        e.putString("o.hatarib_machine", m.toString()).apply()
+        if (m == machine) return
+        prefs.edit().putString("o.$MACHINE", m.toString()).apply()
+        Emu.optionsChanged()
+    }
+
+    /** Puts back the settings a save state was made with, for the machine it was made with. */
+    fun restoreSession(o: JSONObject) {
+        val m = o.optString(MACHINE).toIntOrNull() ?: machine
+        prefs.edit().apply {
+            putString("o.$MACHINE", m.toString())
+            for (k in SESSION_KEYS) if (k != MACHINE && o.has(k)) putString(at(k, m), o.getString(k))
+        }.apply()
+    }
+
+    /** Takes a file that is being removed out of every machine that uses it. */
+    fun forgetEverywhere(key: String, value: String) {
+        prefs.edit().apply { for (m in Machine.ALL.indices) if (prefs.getString(at(key, m), null) == value) remove(at(key, m)) }.apply()
         Emu.optionsChanged()
     }
 
@@ -150,7 +187,7 @@ object Store {
                 val l = links().firstOrNull { it.value == v }
                 if (l == null || !Sd.use(l)) { hardMissing = l?.name ?: "The hard disk"; v = "<none>" }
             }
-            if (d.key == "hatarib_tos" && v.startsWith("hatarib/") && !File(system, v).exists()) v = Machine.ALL[machine].tos
+            if (d.key == "hatarib_tos" && v.startsWith("hatarib/") && !File(system, v).exists()) v = Machine.current.tos
             Native.setOption(d.key, v)
         }
     }
@@ -286,7 +323,7 @@ object Store {
     }
 
     fun unlink(l: Link) {
-        if (get("hatarib_hardimg") == l.value) selectHard(null)
+        forgetEverywhere("hatarib_hardimg", l.value)
         saveLinks(links().filter { it.id != l.id })
         release(l)
     }
@@ -297,12 +334,12 @@ object Store {
     fun selectHard(f: File) = selectHard("hatarib/${f.name}", f.name, f.isDirectory)
     fun selectHard(l: Link) = selectHard(l.value, l.name, l.tree)
     fun selectHard(value: String?, name: String = "", folder: Boolean = false) {
-        val e = prefs.edit().putString("o.hatarib_hardimg", value ?: "<none>")
+        val e = prefs.edit().putString(at("hatarib_hardimg"), value ?: "<none>")
         if (value != null) {
             val now = get("hatarib_hardtype")
             val want = if (folder) "0" else hardType(name)!!
             val same = if (folder) now == "0" || now == "1" else if (want == "4") now in setOf("4", "5", "6") else now == want
-            if (!same) e.putString("o.hatarib_hardtype", want)
+            if (!same) e.putString(at("hatarib_hardtype"), want)
         }
         e.apply()
         Emu.optionsChanged()
@@ -341,6 +378,13 @@ object Store {
 
     /** The changed copy the core wrote for this disk, if there is one. */
     fun savedCopy(f: File): File? = listOf(File(saves, f.name), File(saves, f.nameWithoutExtension + ".wd1772")).firstOrNull { it.exists() }
+
+    // ---- floppies in the drives, separate for each machine ----
+    fun drive(k: String): File? = prefs.getString("m.$machine.$k", null)?.let { File(disks, it) }?.takeIf { it.exists() }
+    fun setDrive(k: String, name: String?) = prefs.edit().putString("m.$machine.$k", name).apply()
+    fun renamed(old: String, new: String) = prefs.edit().apply {
+        for (m in Machine.ALL.indices) for (k in DRIVES) if (prefs.getString("m.$m.$k", null) == old) putString("m.$m.$k", new)
+    }.apply()
 
     // ---- app settings ----
     fun flag(k: String, d: Boolean) = prefs.getBoolean("a.$k", d)

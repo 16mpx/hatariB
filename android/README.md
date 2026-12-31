@@ -10,9 +10,13 @@ It needs a 64-bit ARM device with Android 6.0 or newer, and fits phones and tabl
   bundle; add it under *Settings > Picture, sound and touch*.
 - **Hard disks:** ACSI, SCSI and IDE images, or a folder as drive C. Each one is either used where it is, for example
   on an SD card, or copied into the app. Write protection is on until you turn it off under *Hard disk*.
-- **Settings:** every option of the core is listed under the core's own categories.
+- **Settings:** every option of the core is listed under the core's own categories. Each machine keeps its own System,
+  Video, Audio and Advanced settings, floppies and hard disk. Touch controls, picture filters, volume and button mapping
+  are shared.
+- **Falcon speed:** TOS switches the Falcon to 16 MHz while it starts. *Processor speed* on the start page can keep it at
+  8 MHz, which takes about half the work and helps when sound stutters.
 
-**Download:** [ST-Pocket-1.2.apk](release/ST-Pocket-1.2.apk)
+**Download:** [ST-Pocket-1.3.apk](release/ST-Pocket-1.3.apk)
 
 ## Building
 

@@ -67,11 +67,11 @@ class HomeActivity : BaseActivity() {
         val fits = info == null || Store.machine in info.machines
         col.add(Ui.row(this, "TOS", (info?.title ?: "Missing") + if (fits) "" else "\nMade for another machine, it may not start on the ${m.name}", R.drawable.ic_chip) { startActivity(Intent(this, TosActivity::class.java)) }, 8)
         for ((k, n) in listOf("driveA" to "Drive A", "driveB" to "Drive B")) {
-            val f = Store.str(k)?.takeIf { File(Store.disks, it).exists() }
+            val f = Store.drive(k)?.name
             val row = Ui.row(this, n, f ?: "Empty", R.drawable.ic_disk) {
-                launch(Intent(this, LibraryActivity::class.java).putExtra("pick", n)) { r -> Store.put(k, r.getStringExtra("file")); build() }
+                launch(Intent(this, LibraryActivity::class.java).putExtra("pick", n)) { r -> Store.setDrive(k, r.getStringExtra("file")); build() }
             }
-            if (f != null) row.addView(Ui.icon(this, R.drawable.ic_eject, "Eject $n", Ui.SOFT) { Store.put(k, null); build() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            if (f != null) row.addView(Ui.icon(this, R.drawable.ic_eject, "Eject $n", Ui.SOFT) { Store.setDrive(k, null); build() }, LinearLayout.LayoutParams(dp(48), dp(48)))
             col.add(row, 8)
         }
         col.add(Ui.row(this, "Hard disk", if (Store.get("hatarib_hardimg") == "<none>") "None" else Store.label("hatarib_hardimg") + ", " + Store.label("hatarib_hardtype"), R.drawable.ic_hard) { startActivity(Intent(this, HardActivity::class.java)) }, 8)
@@ -79,6 +79,13 @@ class HomeActivity : BaseActivity() {
         two.addView(Ui.row(this, "Memory", Store.label("hatarib_memory")) { choose("hatarib_memory") }, LinearLayout.LayoutParams(0, -1, 0.8f).apply { marginEnd = dp(8) })
         two.addView(Ui.row(this, "Monitor", Store.label("hatarib_monitor").substringBefore(" High").substringBefore(" Low")) { choose("hatarib_monitor") }, LinearLayout.LayoutParams(0, -1, 1f))
         col.add(two, 8)
+        if (Store.hasFalcon8()) {
+            val held = Store.get(Store.FALCON8) == "1"
+            val items = listOf("Let TOS choose (16 MHz)", "Keep at 8 MHz")
+            col.add(Ui.row(this, "Processor speed", if (held) "Kept at 8 MHz, half the work for this device" else "TOS chooses, normally 16 MHz") {
+                Ui.pick(this, "Processor speed", items, if (held) 1 else 0) { Store.set(Store.FALCON8, it.toString()); build() }
+            }, 8)
+        }
         val more = LinearLayout(this)
         more.addView(Ui.button(this, "Disk library", R.drawable.ic_folder) { startActivity(Intent(this, LibraryActivity::class.java)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         more.addView(Ui.button(this, "Settings", R.drawable.ic_settings) { startActivity(Intent(this, OptionsActivity::class.java)) }, LinearLayout.LayoutParams(0, -2, 1f))

@@ -100,6 +100,9 @@ void IoMemTabFalcon_DSPemulation(void (**readtab)(void), void (**writetab)(void)
 #endif
 
 
+/* hatariB: stay at 8 MHz when TOS or a program selects 16 MHz */
+bool IoMemTabFalcon_Hold8MHz = false;
+
 /**
  * Take into account the Falcon Bus Control register $ff8007.b
 	$FFFF8007 Falcon Bus Control
@@ -124,7 +127,10 @@ static void IoMemTabFalcon_BusCtrl_WriteByte(void)
 	 * or if the user requested a faster frequency manually */
 	if (ConfigureParams.System.nCpuLevel == 3 && ConfigureParams.System.nCpuFreq <= 16)
 	{
-		if ((busCtrl & 0x1) == 1) {
+		if ((busCtrl & 0x1) == 1 && IoMemTabFalcon_Hold8MHz) {
+			/* keep the current speed */
+		}
+		else if ((busCtrl & 0x1) == 1) {
 			/* 16 Mhz bus for 68030 */
 			Configuration_ChangeCpuFreq ( 16 );
 		}

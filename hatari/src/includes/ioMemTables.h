@@ -17,6 +17,8 @@ typedef struct
 	void (*WriteFunc)(void);  /* Write function */
 } INTERCEPT_ACCESS_FUNC;
 
+extern bool IoMemTabFalcon_Hold8MHz;
+
 extern const INTERCEPT_ACCESS_FUNC IoMemTable_ST[];
 extern const INTERCEPT_ACCESS_FUNC IoMemTable_STE[];
 extern const INTERCEPT_ACCESS_FUNC IoMemTable_TT[];

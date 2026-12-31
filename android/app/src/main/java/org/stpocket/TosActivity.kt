@@ -25,7 +25,7 @@ class TosActivity : BaseActivity() {
             if (t.file != null) row.addView(Ui.icon(this, R.drawable.ic_trash, "Remove ${t.title}", Ui.SOFT) {
                 Ui.confirm(this, "Remove ${t.title}?", "The copy inside this app is deleted. Your original file stays where it is.", "Remove") {
                     t.file.delete()
-                    if (t.value == now) Store.set("hatarib_tos", Machine.current.tos)
+                    Store.forgetEverywhere("hatarib_tos", t.value)
                     build()
                 }
             }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.CENTER_VERTICAL })

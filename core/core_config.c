@@ -3,6 +3,7 @@
 #include "core_internal.h"
 #include "../hatari/src/includes/main.h"
 #include "../hatari/src/includes/configuration.h"
+#include "../hatari/src/includes/ioMemTables.h"
 
 static CNF_PARAMS defparam;
 static CNF_PARAMS newparam;
@@ -764,6 +765,12 @@ static struct retro_core_option_v2_definition CORE_OPTION_DEF[] = {
 		}, "-1",
 	},
 	{
+		"hatarib_falcon_8mhz", "Keep Falcon at 8 MHz", NULL,
+		"Falcon: stay at 8 MHz. TOS switches the CPU to 16 MHz while starting, whatever the CPU Clock Rate option says; this ignores the switch. Needs less host CPU power.",
+		NULL, "advanced",
+		{{"0","Off"},{"1","On"},{NULL,NULL}}, "0"
+	},
+	{
 		"hatarib_fpu", "FPU", NULL,
 		"Causes restart!! Floating point unit used with the CPU.",
 		NULL, "advanced",
@@ -1159,6 +1166,11 @@ void core_config_read_newparam()
 		CFG_INT("hatarib_cpu_clock") if (vi>=0) newparam.System.nBootCpuFreq = vi;
 		CFG_INT("hatarib_fpu") if (vi>=0) newparam.System.n_FPUType = vi;
 	}
+	CFG_INT("hatarib_falcon_8mhz")
+	{
+		IoMemTabFalcon_Hold8MHz = (vi != 0) && newparam.System.nMachineType == MACHINE_FALCON;
+		if (IoMemTabFalcon_Hold8MHz) newparam.System.nBootCpuFreq = 8;
+	}
 	CFG_INT("hatarib_memory") newparam.Memory.STRamSize_KB = vi;
 	CFG_STR("hatarib_cartridge")
 	{
@@ -1446,6 +1458,7 @@ void core_config_init(void) // called from hatari after setting defaults
 
 void core_config_apply(void)
 {
+	const bool hold = IoMemTabFalcon_Hold8MHz;
 	core_config_read_newparam();
 	bool reset = Change_DoNeedReset(&ConfigureParams, &newparam);
 	if (reset) // boot configurations that need to be applied at reset
@@ -1453,11 +1466,25 @@ void core_config_apply(void)
 		newparam.System.nCpuFreq = newparam.System.nBootCpuFreq;
 	}
 	Change_CopyChangedParamsToConfiguration(&ConfigureParams, &newparam, reset);
+	if (!reset && IoMemTabFalcon_Hold8MHz != hold) // takes effect without a reset
+	{
+		int speed = 8;
+		if (hold) speed = (newparam.System.nBootCpuFreq > 16) ? newparam.System.nBootCpuFreq : 16; // what TOS would have selected
+		Configuration_ChangeCpuFreq(speed);
+		Statusbar_UpdateInfo();
+	}
 }
 
 void core_config_reset(void) // boot configurations that need to be applied at reset
 {
 	Configuration_ChangeCpuFreq(ConfigureParams.System.nBootCpuFreq);
 	ConfigureParams.System.nCpuFreq = ConfigureParams.System.nBootCpuFreq;
+	Statusbar_UpdateInfo();
+}
+
+void core_config_restored(void) // a savestate can bring back a Falcon at 16 MHz
+{
+	if (!IoMemTabFalcon_Hold8MHz || ConfigureParams.System.nCpuFreq != 16) return;
+	Configuration_ChangeCpuFreq(8);
 	Statusbar_UpdateInfo();
 }

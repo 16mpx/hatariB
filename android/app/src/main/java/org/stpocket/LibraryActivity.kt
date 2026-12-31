@@ -55,9 +55,9 @@ class LibraryActivity : BaseActivity() {
         val saved = Store.savedCopy(f)
         val items = mutableListOf<Pair<String, () -> Unit>>()
         if (pick == null) {
-            items += "Put in drive A" to { Store.put("driveA", f.name); toast("Drive A: ${f.name}") }
-            items += "Put in drive B" to { Store.put("driveB", f.name); toast("Drive B: ${f.name}") }
-            if (!Emu.running) items += "Start now" to { Store.put("driveA", f.name); startActivity(Intent(this, EmuActivity::class.java)) }
+            items += "Put in drive A of the ${Machine.current.name}" to { Store.setDrive("driveA", f.name); toast("Drive A: ${f.name}") }
+            items += "Put in drive B of the ${Machine.current.name}" to { Store.setDrive("driveB", f.name); toast("Drive B: ${f.name}") }
+            if (!Emu.running) items += "Start now" to { Store.setDrive("driveA", f.name); startActivity(Intent(this, EmuActivity::class.java)) }
         }
         items += "Export" to { export(f) }
         if (saved != null) {
@@ -72,7 +72,7 @@ class LibraryActivity : BaseActivity() {
                 else if (f.renameTo(to)) {
                     // the core finds a changed copy by name, so it has to follow
                     saved?.renameTo(File(saved.parentFile, "$clean.${saved.extension}"))
-                    for (d in listOf("driveA", "driveB")) if (Store.str(d) == f.name) Store.put(d, to.name)
+                    Store.renamed(f.name, to.name)
                 }
                 build()
             }

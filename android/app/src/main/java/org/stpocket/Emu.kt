@@ -241,7 +241,7 @@ object Emu {
         val same = running && Store.SESSION_KEYS.all { o.optString(it) == Store.get(it) } && loaded.containsAll(disks)
         if (same) return post({ runCatching { Native.loadState(readState(f)) }.getOrDefault(false) }, done)
         powerOff()
-        Store.prefs.edit().apply { Store.SESSION_KEYS.forEach { if (o.has(it)) putString("o.$it", o.getString(it)) } }.apply()
+        Store.restoreSession(o)
         val first = disks.firstOrNull()?.let(::File)?.takeIf { it.exists() }
         powerOn(first, null, f, disks)
         done(true)

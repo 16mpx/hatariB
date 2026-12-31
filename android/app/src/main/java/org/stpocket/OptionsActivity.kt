@@ -30,12 +30,14 @@ class OptionsActivity : BaseActivity() {
         fun go(k: String, t: String, s: String, i: Int) = col.add(Ui.row(this, t, s, i) { cat = k; build() }, 8)
         go("app", "Picture, sound and touch", "Filters, scaling, joystick size, MIDI, IPF support", R.drawable.ic_settings)
         val icons = mapOf("system" to R.drawable.ic_chip, "input" to R.drawable.ic_keyboard, "video" to R.drawable.ic_monitor, "audio" to R.drawable.ic_sound, "advanced" to R.drawable.ic_settings)
-        Store.categories.forEach { go(it.key, it.title, it.info.replace("Input pad", "Button mapping for pad").replace(" customization", ""), icons[it.key] ?: R.drawable.ic_joystick) }
+        Store.categories.forEach { go(it.key, if (Store.isOwnPage(it.key)) "${it.title} (${Machine.current.name})" else it.title, it.info.replace("Input pad", "Button mapping for pad").replace(" customization", ""), icons[it.key] ?: R.drawable.ic_joystick) }
         go("about", "About and licences", "hatariB, Hatari, EmuTOS", R.drawable.ic_help)
     }
 
     private fun corePage(c: String) {
         val col = Ui.page(this, Store.categories.first { it.key == c }.title)
+        val own = Store.isOwnPage(c)
+        col.add(Ui.text(this, if (own) "These settings belong to the ${Machine.current.name}. The other machines keep their own." else "These settings are the same for every machine.", 14f, Ui.SOFT))
         for (o in Store.options(c)) {
             val now = Store.get(o.key)
             val restart = o.info.startsWith("Causes restart!!")
@@ -49,7 +51,7 @@ class OptionsActivity : BaseActivity() {
                 Ui.pick(this, title, o.values.map { it.second }, o.values.indexOfFirst { it.first == now }) { i -> Store.set(o.key, o.values[i].first); keep { build() } }
             }, 8)
         }
-        col.add(Ui.button(this, "Reset this page") { Ui.confirm(this, "Reset this page?", "All options on this page go back to their defaults.", "Reset") { Store.resetOptions(c); build() } }, 16)
+        col.add(Ui.button(this, "Reset this page") { Ui.confirm(this, "Reset this page?", if (own) "All options on this page go back to their defaults for the ${Machine.current.name}." else "All options on this page go back to their defaults.", "Reset") { Store.resetOptions(c); build() } }, 16)
     }
 
     /** Rebuilds without losing the scroll position. */

@@ -52,11 +52,9 @@ class EmuActivity : BaseActivity(), Emu.Listener {
         Emu.listener = this
         if (!Emu.running) {
             if ((s != null || intent.getBooleanExtra("resume", false)) && Emu.hasState(0)) Emu.load(0) { ok -> if (!ok) toast("The last session could not be restored") }
-            else Emu.powerOn(drive("driveA"), drive("driveB"))
+            else Emu.powerOn(Store.drive("driveA"), Store.drive("driveB"))
         }
     }
-
-    private fun drive(k: String) = Store.str(k)?.let { File(Store.disks, it) }?.takeIf { it.exists() }
 
     override fun onResume() {
         super.onResume()

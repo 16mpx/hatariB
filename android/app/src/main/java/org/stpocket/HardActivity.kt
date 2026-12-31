@@ -13,7 +13,7 @@ class HardActivity : BaseActivity() {
     override fun onCreate(s: Bundle?) { super.onCreate(s); build() }
 
     private fun build() {
-        val col = Ui.page(this, "Hard disk")
+        val col = Ui.page(this, "Hard disk of the ${Machine.current.name}")
         val now = Store.get("hatarib_hardimg")
         fun entry(title: String, sub: String?, value: String, icon: Int, select: () -> Unit, remove: (() -> Unit)?) {
             val on = value == now
@@ -28,7 +28,7 @@ class HardActivity : BaseActivity() {
         }
         for (f in Store.hardList()) entry(f.name, "Copied into the app" + if (f.isDirectory) "\nFolder as drive C" else ", ${(f.length() + 524288) / 1048576} MB", "hatarib/${f.name}", if (f.isDirectory) R.drawable.ic_folder else R.drawable.ic_hard, { Store.selectHard(f) }) {
             Ui.confirm(this, "Delete the copy of ${f.name}?", "The copy inside this app is deleted, with everything the Atari saved on it. Your original stays where it is.", "Delete") {
-                if ("hatarib/${f.name}" == now) Store.selectHard(null)
+                Store.forgetEverywhere("hatarib_hardimg", "hatarib/${f.name}")
                 Ui.busy(this, "Deleting\u2026", { f.deleteRecursively() }) { build() }
             }
         }

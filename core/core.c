@@ -1540,6 +1540,7 @@ RETRO_API bool retro_unserialize(const void *data, size_t size)
 	snapshot_buffer_prepare(size,(void*)data);
 	if (core_serialize(false))
 	{
+		core_config_restored();
 		core_audio_samples_pending = 0; // clear all pending audio
 		//core_trace_next(20); // verify instructions after savestate are the same as after restore (make with DEBUG=1)
 		result = true;

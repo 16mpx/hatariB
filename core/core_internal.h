@@ -143,6 +143,7 @@ extern bool core_savestate_floppy_modify;
 extern void core_config_set_environment(retro_environment_t cb); // call after core_disk_set_environment (which scans system folder for TOS etc)
 extern void core_config_apply(void);
 extern void core_config_reset(void);
+extern void core_config_restored(void);
 extern bool core_config_hard_content(const char* path, int ht);
 extern void config_cycle_cpu_speed(void);
 extern void config_toggle_statusbar(void);

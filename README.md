@@ -305,6 +305,7 @@ See [DEVELOP.md](DEVELOP.md) for more details.
   * You can use *Load New Disk* or *M3U* playlists to load the same floppy multiple times, or multiple floppies with the same name. This mostly works okay, but a savestate restore might be unable to identify which of them was actually inserted.
   * If *IPF* support is enabled, an *M3U* playlist can also be used to load the *RAW* format supported by that library. I kept it out of the associated file types list because I have not yet encountered dumps in this format.
   * The *Advanced > CPU Clock Rate* core option is only applied at boot/reset, but you can *CPU Speed* to a gamepad button in the *RetroPad* core options to change it while running.
+  * TOS switches the Falcon to 16 MHz while it starts, so *CPU Clock Rate* at 8 MHz has no lasting effect there. *Advanced > Keep Falcon at 8 MHz* ignores that switch.
 
 ## History
 
